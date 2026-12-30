@@ -25,7 +25,10 @@ type Comment struct {
 	EntitiesJSON string
 	Author       *User // nil when the sender is not a user (e.g. a channel posting as itself)
 	ReplyToID    int   // parent comment id; 0 for a top-level comment
-	Media        []Media
+	// Protected is set when the message or the discussion group it lives in has content
+	// protection (noforwards). Such comments must never be stored in plain form.
+	Protected bool
+	Media     []Media
 }
 
 // FetchComments streams the discussion thread of a post (newest first), skipping ids <= minID.
@@ -52,9 +55,14 @@ func (s Source) FetchComments(ctx context.Context, ch Channel, postID, minID int
 			return nil
 		}
 		users := usersByID(mod.GetUsers())
+		protected := protectedChats(mod.GetChats())
 		for _, m := range msgs {
 			if msg, ok := m.(*tg.Message); ok {
-				if err := fn(commentFrom(msg, users)); err != nil {
+				c := commentFrom(msg, users)
+				if p, ok := msg.PeerID.(*tg.PeerChannel); ok && protected[p.ChannelID] {
+					c.Protected = true
+				}
+				if err := fn(c); err != nil {
 					return err
 				}
 			}
@@ -73,10 +81,29 @@ func usersByID(list []tg.UserClass) map[int64]*User {
 	return out
 }
 
+// protectedChats returns the ids of chats with content protection (noforwards). The linked
+// discussion group has its own setting, independent of the channel's.
+func protectedChats(list []tg.ChatClass) map[int64]bool {
+	out := map[int64]bool{}
+	for _, cc := range list {
+		switch c := cc.(type) {
+		case *tg.Channel:
+			if c.Noforwards {
+				out[c.ID] = true
+			}
+		case *tg.Chat:
+			if c.Noforwards {
+				out[c.ID] = true
+			}
+		}
+	}
+	return out
+}
+
 func commentFrom(m *tg.Message, users map[int64]*User) Comment {
 	c := Comment{
 		ID: m.ID, Date: time.Unix(int64(m.Date), 0), Text: m.Message,
-		EntitiesJSON: entitiesJSON(m.Entities), Media: mediaFrom(m.Media),
+		EntitiesJSON: entitiesJSON(m.Entities), Media: mediaFrom(m.Media), Protected: m.Noforwards,
 	}
 	if p, ok := m.FromID.(*tg.PeerUser); ok {
 		c.Author = users[p.UserID]

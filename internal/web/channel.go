@@ -121,8 +121,7 @@ func (s *Server) startArchive(w http.ResponseWriter, r *http.Request) {
 		fail("bad date: " + err.Error())
 		return
 	}
-	opt := syncer.Options{IOwnAccess: r.FormValue("i_own_access") != ""}
-	if err := syncer.CheckAccess(ch, opt); err != nil {
+	if err := syncer.CheckAccess(ch); err != nil {
 		fail(err.Error())
 		return
 	}
@@ -139,7 +138,7 @@ func (s *Server) startArchive(w http.ResponseWriter, r *http.Request) {
 	dir := storage.ChannelDir(s.cfg.DataDir, ch.ID, ch.Username)
 	err = s.jobs.start(ch.Title, func(ctx context.Context, logf func(string, ...any)) error {
 		logf("1/3 posts and comments")
-		if err := (&syncer.Syncer{Src: src, Store: s.store}).Run(ctx, ch, opt, logf); err != nil {
+		if err := (&syncer.Syncer{Src: src, Store: s.store}).Run(ctx, ch, logf); err != nil {
 			return err
 		}
 		logf("2/3 media files")
