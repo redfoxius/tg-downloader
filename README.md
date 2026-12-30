@@ -15,9 +15,10 @@ browser ──> tgarchive serve (127.0.0.1) ──> Telegram
 ```
 
 1. **Log in** in the web UI (QR code or phone + code).
-2. Pick a channel, set what to archive (date range, comments, file types) and press **Archive**.
-3. One job does everything: posts → comments → media files → offline site (the last step can be switched off). Run it again any time: it is incremental, finished files are skipped and interrupted ones continue.
-4. **Open site** on the channel page opens the result (it is also a plain folder you can open from disk).
+2. **Read** a channel right in the app: its feed, each post with its comment thread, videos and photos. Pages show what is cached at once and refresh from Telegram when it is reachable; offline they show the cache.
+3. Or open **Archive settings**, set what to archive (date range, comments, file types) and press **Archive**.
+4. One job does everything: posts → comments → media files → offline site (the last step can be switched off). Run it again any time: it is incremental, finished files are skipped and interrupted ones continue.
+5. **Open site** on the settings page opens the result (it is also a plain folder you can open from disk).
 
 ## Requirements
 
@@ -72,6 +73,12 @@ addr: 127.0.0.1:8181
 rate_limit: 5             # Telegram API requests per second
 ```
 
+## Reading and the cache
+
+- The feed loads 20 posts at a time; **Older posts** goes further back. Album parts are shown together.
+- A file is fetched from Telegram the first time it is opened, in 1 MB pieces and only the pieces that are needed, so a video starts and can be rewound or skipped ahead before it is fully downloaded. Pieces are kept in `data/<channel>/cache/`; once a file is complete it is reused by the Archive job and the offline site, and opens without Telegram.
+- Protected posts are not shown yet (only their open comments).
+
 ## Channel settings
 
 Set on the channel page, saved automatically when you press **Archive**.
@@ -94,6 +101,7 @@ Filters are applied during sync and again right before downloading. Widening the
 ```
 data/archive.db                           SQLite (WAL), one database for all channels
 data/<username|channel-<id>>/media/       post-<id>-<mediaId>-<name>, comment-…
+data/<…>/cache/                           files opened in the reader (complete files and partial .part/.chunks)
 data/<…>/site/index.html                  offline site (+ posts/<id>.html, style.css)
 ```
 
@@ -143,6 +151,7 @@ internal/telegram/    gotd client: login, dialogs, posts, comments, files
 internal/storage/     SQLite: migrations (embedded), repository, channel settings
 internal/syncer/      posts and comments: incremental sync, depth, filters, content protection
 internal/downloader/  worker pool, .part files, resume, progress
+internal/reader/      in-app client: read-through refresh, chunked media cache with HTTP ranges
 internal/export/      HTML site, entities → HTML, comment tree
 internal/web/         local UI and job runner
 ```

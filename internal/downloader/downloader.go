@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -86,7 +85,7 @@ feed:
 }
 
 func (d *Downloader) one(ctx context.Context, ch telegram.Channel, dir string, m storage.Media, logf func(string, ...any)) error {
-	rel := path.Join("media", fileName(m))
+	rel := path.Join("media", storage.MediaFileName(m))
 	final := filepath.Join(dir, filepath.FromSlash(rel))
 	if st, err := os.Stat(final); err == nil && (m.Size == 0 || st.Size() == m.Size) {
 		return d.Store.SetMediaDone(ctx, m.ID, rel) // already on disk (e.g. the database was lost)
@@ -135,20 +134,6 @@ func (d *Downloader) one(ctx context.Context, ch telegram.Channel, dir string, m
 		return err
 	}
 	return d.Store.SetMediaDone(ctx, m.ID, rel)
-}
-
-// fileName is unique per media (ids) and safe on disk (no separators, bounded length).
-func fileName(m storage.Media) string {
-	base := strings.Map(func(r rune) rune {
-		if r < 32 || strings.ContainsRune(`/\:*?"<>|`, r) {
-			return '_'
-		}
-		return r
-	}, filepath.Base(m.FileName))
-	if ext := filepath.Ext(base); len(base) > 100 {
-		base = base[:100-len(ext)] + ext
-	}
-	return fmt.Sprintf("%s-%d-%d-%s", m.OwnerKind, m.OwnerID, m.TGMediaID, base)
 }
 
 // progress counts written bytes and logs at most once per 3 seconds.

@@ -1,0 +1,14 @@
+{{template "top" .Channel.Title}}
+<header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
+<a class="btn ghost sm" href="/channel/{{.Channel.ID}}/settings" style="text-decoration:none">Archive settings</a></div></header>
+<main class="wrap">
+<div class="head"><div><h1>{{.Channel.Title}}</h1>{{with .Channel.Username}}<p class="muted">@{{.}}</p>{{end}}</div></div>
+{{with .Notice}}<div class="notice">{{.}}</div>{{end}}
+{{if .Channel.NoForwards}}<div class="notice warn"><b>Content protection is on.</b> Posts are not shown or saved yet; open comments are.</div>{{end}}
+<div class="feed">{{range .Posts}}{{$c := $.Channel.ID}}
+<article class="card post"><div class="meta muted small">{{.Date}}</div>
+{{if .Protected}}{{template "protected"}}{{else}}{{template "media" .Media}}<div class="text">{{.Text}}</div>{{end}}
+{{if or .Replies $.Channel.HasDiscussion}}<p class="small"><a href="/channel/{{$c}}/post/{{.ID}}">{{if .Replies}}{{.Replies}} comments{{else}}Open{{end}}</a></p>{{end}}
+</article>{{else}}<p class="muted">Nothing cached yet.</p>{{end}}</div>
+{{if .Older}}<p style="margin-top:1rem"><a class="btn" style="text-decoration:none" href="/channel/{{.Channel.ID}}?before={{.Older}}">Older posts</a></p>{{end}}
+</main></body></html>

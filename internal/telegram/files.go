@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
@@ -136,4 +137,46 @@ func largestType(sizes []tg.PhotoSizeClass) string {
 		}
 	}
 	return typ
+}
+
+// FileReader reads one file chunk by chunk at any offset. It keeps the resolved location between
+// calls and resolves it again when Telegram reports the file reference as expired.
+type FileReader struct {
+	src Source
+	ref MediaRef
+
+	mu  sync.Mutex
+	loc tg.InputFileLocationClass
+}
+
+// Open returns a FileReader for the media; nothing is requested until the first Chunk call.
+func (s Source) Open(ref MediaRef) *FileReader { return &FileReader{src: s, ref: ref} }
+
+// Chunk returns up to ChunkSize bytes at offset (a multiple of ChunkSize). A short chunk is the
+// end of the file.
+func (r *FileReader) Chunk(ctx context.Context, offset int64) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for retries := 2; ; retries-- {
+		if r.loc == nil {
+			loc, err := r.src.locate(ctx, r.ref)
+			if err != nil {
+				return nil, err
+			}
+			r.loc = loc
+		}
+		res, err := r.src.API.UploadGetFile(ctx, &tg.UploadGetFileRequest{Location: r.loc, Offset: offset, Limit: ChunkSize})
+		if tgerr.Is(err, "FILE_REFERENCE_EXPIRED") && retries > 0 {
+			r.loc = nil
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get file at %d: %w", offset, err)
+		}
+		f, ok := res.(*tg.UploadFile)
+		if !ok {
+			return nil, fmt.Errorf("unsupported file response %T (CDN redirect)", res)
+		}
+		return f.Bytes, nil
+	}
 }

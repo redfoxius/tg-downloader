@@ -146,3 +146,6 @@ func link(raw string) (open, close string, ok bool) {
 	}
 	return `<a href="` + html.EscapeString(u.String()) + `" target="_blank" rel="noopener noreferrer">`, "</a>", true
 }
+
+// RenderText is renderText for the in-app client: the same escaping and link rules as the site.
+func RenderText(text, entitiesJSON string) template.HTML { return renderText(text, entitiesJSON) }

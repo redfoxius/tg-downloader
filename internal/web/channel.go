@@ -107,7 +107,7 @@ func (s *Server) startArchive(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	back := "/channel/" + strconv.FormatInt(ch.ID, 10)
+	back := "/channel/" + strconv.FormatInt(ch.ID, 10) + "/settings"
 	fail := func(msg string) {
 		http.Redirect(w, r, back+"?notice="+url.QueryEscape(msg), http.StatusSeeOther)
 	}

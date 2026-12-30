@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Channel.Title}} — tgarchive</title><link rel="stylesheet" href="/ui.css"></head><body>
 <header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
-<a class="btn ghost sm" href="/" style="text-decoration:none">← All channels</a></div></header>
+<a class="btn ghost sm" href="/channel/{{.Channel.ID}}" style="text-decoration:none">← Back to the channel</a></div></header>
 <main class="wrap">
 <div class="head"><div><h1>{{.Channel.Title}}</h1>{{with .Channel.Username}}<p class="muted">@{{.}}</p>{{end}}</div>
 <span id="state" class="pill idle">Idle</span></div>

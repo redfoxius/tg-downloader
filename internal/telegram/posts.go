@@ -204,3 +204,31 @@ func entitiesJSON(es []tg.MessageEntityClass) string {
 	b, _ := json.Marshal(out) // plain structs: cannot fail
 	return string(b)
 }
+
+// FetchPage returns up to limit posts older than offsetID (0 = the newest), newest first, in one
+// request. Posts with neither text nor media are left out, so a page can be shorter than limit;
+// next is the offset for the following page, 0 when the history ends.
+func (s Source) FetchPage(ctx context.Context, ch Channel, offsetID, limit int) (posts []Post, next int, err error) {
+	res, err := s.API.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+		Peer: &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}, OffsetID: offsetID, Limit: limit,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("get history: %w", err)
+	}
+	mod, ok := res.AsModified()
+	if !ok {
+		return nil, 0, fmt.Errorf("unexpected history response %T", res)
+	}
+	msgs := mod.GetMessages()
+	for _, m := range msgs {
+		if msg, ok := m.(*tg.Message); ok {
+			if p, ok := postFrom(msg); ok {
+				posts = append(posts, p)
+			}
+		}
+	}
+	if len(msgs) == limit {
+		next = msgs[len(msgs)-1].GetID()
+	}
+	return posts, next, nil
+}

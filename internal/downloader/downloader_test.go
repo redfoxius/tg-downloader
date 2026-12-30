@@ -77,7 +77,7 @@ func (e env) queue(t *testing.T, id int64, data []byte, kind string) storage.Med
 func nop(string, ...any) {}
 
 func (e env) final(m storage.Media) string {
-	return filepath.Join(e.dir, "media", fileName(m))
+	return filepath.Join(e.dir, "media", storage.MediaFileName(m))
 }
 
 func TestDownloadsAndMarksDone(t *testing.T) {
@@ -219,7 +219,7 @@ func TestManyFilesInParallel(t *testing.T) {
 
 func TestFileNameIsSafe(t *testing.T) {
 	m := storage.Media{OwnerKind: "post", OwnerID: 1, TGMediaID: 2, FileName: "../../etc/pa:ss*wd.pdf"}
-	n := fileName(m)
+	n := storage.MediaFileName(m)
 	if filepath.Base(n) != n || bytes.ContainsAny([]byte(n), `/\:*`) {
 		t.Errorf("unsafe name %q", n)
 	}
