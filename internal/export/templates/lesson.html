@@ -13,6 +13,7 @@
 <span>{{with .Prev}}<a href="{{.ID}}.html">‹ prev</a>{{end}}{{if and .Prev .Next}} · {{end}}{{with .Next}}<a href="{{.ID}}.html">next ›</a>{{end}}</span></nav>
 <h1>{{.Lesson.Title}}</h1><p class="muted">{{.Lesson.Date}}</p>
 {{template "media" .Lesson.Media}}
+{{if and .Lesson.Protected (not .Lesson.Text)}}<p class="muted">The post itself is protected by its channel and was not saved. Only the comments are here.</p>{{end}}
 <div class="text">{{.Lesson.Text}}</div>
 {{if .Lesson.Comments}}<h2>Comments ({{.Lesson.CommentCount}})</h2>
 <ul class="thread">{{range .Lesson.Comments}}{{template "comment" .}}{{end}}</ul>{{end}}

@@ -121,10 +121,6 @@ func (s *Server) startArchive(w http.ResponseWriter, r *http.Request) {
 		fail("bad date: " + err.Error())
 		return
 	}
-	if err := syncer.CheckAccess(ch); err != nil {
-		fail(err.Error())
-		return
-	}
 	if s.jobs.view().Running {
 		fail(errBusy.Error())
 		return

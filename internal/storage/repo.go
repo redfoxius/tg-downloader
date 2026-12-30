@@ -156,20 +156,26 @@ ON CONFLICT (id) DO UPDATE SET name = excluded.name, username = excluded.usernam
 }
 
 // Post and Comment carry Entities as raw JSON; zero GroupedID/EditDate/AuthorID/ReplyToID are stored as NULL.
+// A Protected post (content protection) is stored without Text and Entities, only so that its
+// comment thread has an anchor.
 type Post struct {
 	ChannelID, ID, Date, GroupedID, EditDate int64
 	Text, Entities                           string
 	RepliesCount                             int
+	Protected                                bool
 }
 
 func (s *Store) UpsertPost(ctx context.Context, p Post) error {
+	if p.Protected { // never store protected content, whatever the caller passed
+		p.Text, p.Entities = "", ""
+	}
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO posts (channel_id, id, date, text, entities, grouped_id, replies_count, edit_date)
-VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), ?, NULLIF(?, 0))
+INSERT INTO posts (channel_id, id, date, text, entities, grouped_id, replies_count, edit_date, protected)
+VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), ?, NULLIF(?, 0), ?)
 ON CONFLICT (channel_id, id) DO UPDATE SET date = excluded.date, text = excluded.text,
   entities = excluded.entities, grouped_id = excluded.grouped_id,
-  replies_count = excluded.replies_count, edit_date = excluded.edit_date`,
-		p.ChannelID, p.ID, p.Date, p.Text, jsonOrEmpty(p.Entities), p.GroupedID, p.RepliesCount, p.EditDate)
+  replies_count = excluded.replies_count, edit_date = excluded.edit_date, protected = excluded.protected`,
+		p.ChannelID, p.ID, p.Date, p.Text, jsonOrEmpty(p.Entities), p.GroupedID, p.RepliesCount, p.EditDate, p.Protected)
 	return err
 }
 
@@ -225,7 +231,10 @@ SELECT m.id, m.owner_kind, m.channel_id, m.owner_id, COALESCE(c.post_id, m.owner
   m.kind, m.file_name, m.mime, m.size, COALESCE(m.duration, 0)
 FROM media m LEFT JOIN comments c
   ON m.owner_kind = 'comment' AND c.channel_id = m.channel_id AND c.id = m.owner_id
-WHERE m.channel_id = ? AND m.status IN ('pending', 'failed') ORDER BY m.id`, channelID)
+WHERE m.channel_id = ? AND m.status IN ('pending', 'failed')
+  AND NOT EXISTS (SELECT 1 FROM posts p WHERE m.owner_kind = 'post' AND p.channel_id = m.channel_id
+                  AND p.id = m.owner_id AND p.protected = 1)
+ORDER BY m.id`, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +350,7 @@ func safeRune(r rune) rune {
 // ListPosts returns all stored posts of the channel, oldest first.
 func (s *Store) ListPosts(ctx context.Context, channelID int64) ([]Post, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, date, text, entities, COALESCE(grouped_id, 0), replies_count, COALESCE(edit_date, 0)
+SELECT id, date, text, entities, COALESCE(grouped_id, 0), replies_count, COALESCE(edit_date, 0), protected
 FROM posts WHERE channel_id = ? ORDER BY date, id`, channelID)
 	if err != nil {
 		return nil, err
@@ -350,7 +359,7 @@ FROM posts WHERE channel_id = ? ORDER BY date, id`, channelID)
 	var out []Post
 	for rows.Next() {
 		p := Post{ChannelID: channelID}
-		if err := rows.Scan(&p.ID, &p.Date, &p.Text, &p.Entities, &p.GroupedID, &p.RepliesCount, &p.EditDate); err != nil {
+		if err := rows.Scan(&p.ID, &p.Date, &p.Text, &p.Entities, &p.GroupedID, &p.RepliesCount, &p.EditDate, &p.Protected); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

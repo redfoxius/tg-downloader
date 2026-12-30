@@ -200,3 +200,32 @@ func TestExportFollowsDepthSetting(t *testing.T) {
 		t.Errorf("posts older than the depth must not be exported:\n%s", index)
 	}
 }
+
+func TestProtectedPostShowsOnlyComments(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Post 5 is a protected anchor with a comment; post 6 is a protected anchor without comments.
+	must(f.st.UpsertPost(ctx, storage.Post{ChannelID: 1, ID: 5, Date: 4000, Text: "leaked?", Protected: true}))
+	must(f.st.UpsertPost(ctx, storage.Post{ChannelID: 1, ID: 6, Date: 5000, Protected: true}))
+	must(f.st.UpsertComment(ctx, storage.Comment{ChannelID: 1, ID: 200, PostID: 5, Date: 4100, Text: "open comment"}))
+	if _, err := Run(ctx, f.st, 1, "W", f.dir, nop); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(f.dir, "site", "posts", "5.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	if strings.Contains(page, "leaked?") || !strings.Contains(page, "open comment") || !strings.Contains(page, "(protected)") {
+		t.Errorf("protected post page:\n%s", page)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "site", "posts", "6.html")); err == nil {
+		t.Error("a protected post without comments must not get a page")
+	}
+}

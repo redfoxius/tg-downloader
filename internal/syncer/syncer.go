@@ -3,15 +3,11 @@ package syncer
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/redfoxius/tg-downloader/internal/storage"
 	"github.com/redfoxius/tg-downloader/internal/telegram"
 )
-
-// ErrProtected is returned for content-protected channels: their content is never archived.
-var ErrProtected = errors.New("this channel has content protection (noforwards), so it cannot be archived")
 
 // Source is what the syncer needs from Telegram; declared here, satisfied by telegram.Source.
 type Source interface {
@@ -26,15 +22,6 @@ type Syncer struct {
 	Now   func() time.Time // defaults to time.Now
 }
 
-// CheckAccess refuses content-protected channels. Protection on a discussion group or a single
-// message is handled during sync: those messages are skipped.
-func CheckAccess(ch telegram.Channel) error {
-	if ch.NoForwards {
-		return ErrProtected
-	}
-	return nil
-}
-
 // Run syncs posts, then (if enabled in the channel settings) their comments.
 func (s *Syncer) Run(ctx context.Context, ch telegram.Channel, logf func(string, ...any)) error {
 	if err := s.SyncPosts(ctx, ch, logf); err != nil {
@@ -47,9 +34,6 @@ func (s *Syncer) Run(ctx context.Context, ch telegram.Channel, logf func(string,
 // channel's depth setting. Sync state is saved only after a complete pass, so an interrupted
 // run is simply repeated (all writes are upserts).
 func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, logf func(string, ...any)) error {
-	if err := CheckAccess(ch); err != nil {
-		return err
-	}
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -76,16 +60,21 @@ func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, logf func(s
 		return err
 	}
 
-	maxID, posts, queued, skipped := st.MaxPostID, 0, 0, 0
+	maxID, posts, queued, protected := st.MaxPostID, 0, 0, 0
 	discussionSaved := false
 	err = s.Src.FetchPosts(ctx, ch, minID, cutoff, func(p telegram.Post) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		maxID = max(maxID, p.ID) // a skipped post still counts as seen, so it is not fetched again
-		if p.Protected {
-			skipped++
-			return nil
+		// Protection on the channel or on the post: keep only an anchor for the comment thread
+		// (id, date, comment count), never the text or the files.
+		if ch.NoForwards || p.Protected {
+			protected++
+			maxID = max(maxID, p.ID)
+			return s.Store.UpsertPost(ctx, storage.Post{
+				ChannelID: ch.ID, ID: int64(p.ID), Date: p.Date.Unix(), GroupedID: p.GroupedID,
+				RepliesCount: p.RepliesCount, Protected: true,
+			})
 		}
 		if err := s.Store.UpsertPost(ctx, storage.Post{
 			ChannelID: ch.ID, ID: int64(p.ID), Date: p.Date.Unix(), EditDate: unixOrZero(p.EditDate),
@@ -113,6 +102,7 @@ func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, logf func(s
 			queued++
 		}
 		posts++
+		maxID = max(maxID, p.ID)
 		if posts%100 == 0 {
 			logf("%d posts…", posts)
 		}
@@ -124,8 +114,8 @@ func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, logf func(s
 	if err := s.Store.SetSyncState(ctx, ch.ID, storage.SyncState{MaxPostID: maxID, CoveredFrom: coveredFrom}, now()); err != nil {
 		return err
 	}
-	if skipped > 0 {
-		logf("skipped %d protected posts", skipped)
+	if protected > 0 {
+		logf("%d protected posts: kept only as anchors for their comments", protected)
 	}
 	logf("done: %d posts, %d files queued", posts, queued)
 	return nil

@@ -79,14 +79,26 @@ func post(id int, media ...telegram.Media) telegram.Post {
 	return telegram.Post{ID: id, Date: time.Unix(int64(1000+id), 0), Text: "t", Media: media}
 }
 
-func TestProtectedChannelRefused(t *testing.T) {
-	s, src, _ := setup(t)
+func TestProtectedChannelKeepsOnlyComments(t *testing.T) {
+	ctx := context.Background()
+	s, src, st := setup(t)
 	ch := telegram.Channel{ID: 1, NoForwards: true}
-	if err := s.SyncPosts(context.Background(), ch, nop); !errors.Is(err, ErrProtected) {
-		t.Fatalf("got %v", err)
+	src.posts = []telegram.Post{post(1, telegram.Media{TGID: 10, Kind: "video", FileName: "a.mp4", Size: 5})}
+	src.posts[0].RepliesCount = 1
+	src.counts = map[int]int{1: 1}
+	src.threads = map[int][]telegram.Comment{1: {{ID: 101, Date: time.Unix(4, 0), Text: "open question"}}}
+	if err := s.Run(ctx, ch, nop); err != nil {
+		t.Fatal(err)
 	}
-	if src.gotMin != 0 || !src.gotCutoff.IsZero() {
-		t.Error("source must not be called for a protected channel")
+	posts, _ := st.ListPosts(ctx, 1)
+	if len(posts) != 1 || !posts[0].Protected || posts[0].Text != "" {
+		t.Errorf("posts = %+v, want one anchor without text", posts)
+	}
+	if m, _ := st.PendingMedia(ctx, 1); len(m) != 0 {
+		t.Errorf("files of a protected post queued: %+v", m)
+	}
+	if c, _ := st.ListComments(ctx, 1); len(c) != 1 || c[0].Text != "open question" {
+		t.Errorf("comments = %+v", c)
 	}
 }
 
@@ -107,11 +119,16 @@ func TestProtectedPostsAndCommentsSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	posts, _ := st.ListPosts(ctx, 1)
-	if len(posts) != 2 {
-		t.Errorf("posts = %+v, want the two unprotected ones", posts)
+	if len(posts) != 3 {
+		t.Fatalf("posts = %+v", posts)
+	}
+	for _, p := range posts {
+		if p.ID == 3 && (!p.Protected || p.Text != "") {
+			t.Errorf("protected post stored with content: %+v", p)
+		}
 	}
 	if got, _ := st.SyncState(ctx, 1); got.MaxPostID != 3 {
-		t.Errorf("max post id = %d, a skipped post still counts as seen", got.MaxPostID)
+		t.Errorf("max post id = %d", got.MaxPostID)
 	}
 	comments, _ := st.ListComments(ctx, 1)
 	if len(comments) != 1 || comments[0].ID != 201 {

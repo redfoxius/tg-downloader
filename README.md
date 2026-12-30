@@ -110,8 +110,8 @@ The site references `../../media/…`, so keep the channel folder together: you 
 
 Telegram lets an owner turn off saving on three levels: the channel, its linked discussion group, and a single message. Protected content is never written to the archive:
 
-- A protected channel cannot be archived: the **Archive** button is disabled.
-- In an open channel, protected posts are skipped, and so are comments when the discussion group or the comment itself is protected. The job log shows how many were skipped.
+- A protected post (because of the channel or the post itself) is kept only as an anchor for its comments: id, date and comment count, without text or files. On the site it shows as *Post #N (protected)* with its comments, and only if it has comments.
+- Comments are saved when the discussion group allows saving; protected comments are skipped. The job log shows the counts.
 
 Archives made before this change are not touched; delete `data/<channel>/` and the channel's rows yourself if they hold protected content.
 
