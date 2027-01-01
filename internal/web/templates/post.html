@@ -3,8 +3,8 @@
 <a class="btn ghost sm" href="/channel/{{.Channel.ID}}" style="text-decoration:none">← {{.Channel.Title}}</a></div></header>
 <main class="wrap">
 {{with .Notice}}<div class="notice">{{.}}</div>{{end}}
-<article class="card post"><div class="meta muted small">{{.Post.Date}}</div>
-{{if .Post.Protected}}{{template "protected"}}{{else}}{{template "media" .Post.Media}}<div class="text">{{.Post.Text}}</div>{{end}}
+<article class="card post"><div class="meta muted small">{{.Post.Date}}{{if .Post.Protected}} {{template "lock"}}{{end}}</div>
+{{if .Post.Hidden}}{{template "protected"}}{{else}}{{template "media" .Post.Media}}<div class="text">{{.Post.Text}}</div>{{end}}
 </article>
 <section style="margin-top:1.5rem"><h2>Comments ({{.Count}})</h2>
 {{if .Comments}}<ul class="thread root">{{range .Comments}}{{template "comment" .}}{{end}}</ul>{{else}}<p class="muted">No comments cached.</p>{{end}}</section>

@@ -19,6 +19,7 @@ const feedPage = 20
 
 type mediaView struct {
 	Kind, Src, Name, Size string
+	Live                  bool // protected: streamed from Telegram, never saved
 }
 
 type postView struct {
@@ -27,17 +28,20 @@ type postView struct {
 	Text      template.HTML
 	Media     []mediaView
 	Replies   int
-	Protected bool
+	Protected bool // the post has content protection
+	Hidden    bool // protected and nothing readable is cached (e.g. archived before, or offline)
 }
 
 type commentView struct {
-	ID       int64
-	Author   string
-	Username string
-	Date     string
-	Text     template.HTML
-	Media    []mediaView
-	Children []*commentView
+	ID        int64
+	Author    string
+	Username  string
+	Date      string
+	Text      template.HTML
+	Media     []mediaView
+	Protected bool
+	Hidden    bool
+	Children  []*commentView
 }
 
 type feedView struct {
@@ -81,7 +85,11 @@ func (s *Server) readThrough(r *http.Request, fn func(ctx context.Context, rd *r
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	res, err := fn(ctx, &reader.Reader{Src: telegram.Source{API: api}, Store: s.store})
+	rd := &reader.Reader{Src: telegram.Source{API: api}, Store: s.store}
+	if b := s.sealBox(); b != nil {
+		rd.Box = b
+	}
+	res, err := fn(ctx, rd)
 	if err != nil {
 		return res, "Could not reach Telegram, showing what is cached: " + err.Error()
 	}
@@ -131,6 +139,12 @@ func (s *Server) postViews(ctx context.Context, channelID int64, posts []storage
 		v := postView{ID: p.ID, Date: time.Unix(p.Date, 0).Format("2006-01-02 15:04"), Replies: p.RepliesCount, Protected: p.Protected}
 		if !p.Protected {
 			v.Text, v.Media = export.RenderText(p.Text, p.Entities), media[p.ID]
+		} else if sealed, ok := s.unseal(p.Sealed); ok {
+			var t string
+			t, v.Media = s.sealedView(channelID, "post", p.ID, sealed)
+			v.Text = template.HTML(t) // rendered by export.RenderText: escaped
+		} else {
+			v.Hidden = true
 		}
 		if p.GroupedID != 0 && p.GroupedID == group {
 			prev := &out[len(out)-1]
@@ -140,6 +154,7 @@ func (s *Server) postViews(ctx context.Context, channelID int64, posts []storage
 			}
 			prev.Replies = max(prev.Replies, v.Replies)
 			prev.Protected = prev.Protected || v.Protected
+			prev.Hidden = prev.Hidden && v.Hidden
 			prev.ID, prev.Date = p.ID, v.Date // the album opens at its first part, which holds the comments
 			continue
 		}
@@ -189,7 +204,7 @@ func (s *Server) postPage(w http.ResponseWriter, r *http.Request) {
 			return rd.RefreshThread(ctx, ch, id)
 		})
 		if notice == "" && res.Skipped > 0 {
-			notice = fmt.Sprintf("%d comments are protected and are not shown yet.", res.Skipped)
+			notice = fmt.Sprintf("%d protected comments could not be shown: the local key for protected content is unavailable.", res.Skipped)
 		}
 	}
 	views, err := s.postViews(r.Context(), ch.ID, []storage.Post{p})
@@ -211,11 +226,11 @@ func (s *Server) postPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	render(w, "post.html", postPageView{Channel: ch, Post: views[0], Comments: commentTree(rows, media), Count: len(rows), Notice: notice})
+	render(w, "post.html", postPageView{Channel: ch, Post: views[0], Comments: s.commentTree(rows, media), Count: len(rows), Notice: notice})
 }
 
 // commentTree nests comments by reply_to; replies whose parent is missing become top-level.
-func commentTree(rows []storage.CommentRow, media map[int64][]mediaView) []*commentView {
+func (s *Server) commentTree(rows []storage.CommentRow, media map[int64][]mediaView) []*commentView {
 	nodes := make(map[int64]*commentView, len(rows))
 	for _, c := range rows {
 		name := c.AuthorName
@@ -225,8 +240,10 @@ func commentTree(rows []storage.CommentRow, media map[int64][]mediaView) []*comm
 		if name == "" {
 			name = "Unknown"
 		}
+		text, files, hidden := s.commentContent(c, media)
 		nodes[c.ID] = &commentView{ID: c.ID, Author: name, Username: c.AuthorUsername,
-			Date: time.Unix(c.Date, 0).Format("2006-01-02 15:04"), Text: export.RenderText(c.Text, c.Entities), Media: media[c.ID]}
+			Date: time.Unix(c.Date, 0).Format("2006-01-02 15:04"), Text: template.HTML(text), Media: files, // text is escaped by export.RenderText
+			Protected: c.Protected, Hidden: hidden}
 	}
 	var roots []*commentView
 	for _, c := range rows {

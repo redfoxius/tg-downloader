@@ -92,7 +92,7 @@ The UI has no password of its own: anyone who can reach that port in your tailne
 
 - The feed loads 20 posts at a time; **Older posts** goes further back. Album parts are shown together.
 - A file is fetched from Telegram the first time it is opened, in 1 MB pieces and only the pieces that are needed, so a video starts and can be rewound or skipped ahead before it is fully downloaded. Pieces are kept in `data/<channel>/cache/`; once a file is complete it is reused by the Archive job and the offline site, and opens without Telegram.
-- Protected posts are not shown yet (only their open comments).
+- Protected posts and comments are shown too, the way Telegram asks clients to: their text is kept only encrypted (AES-256-GCM, key `cache.key` next to the session) so it can be read offline in the app, and their videos, photos and files are streamed from Telegram and never written to disk (recent pieces stay in memory, up to 128 MB). They never reach the archive or the offline site. Logging out deletes the key and the encrypted copies.
 
 ## Channel settings
 
@@ -134,6 +134,7 @@ The site references `../../media/…`, so keep the channel folder together: you 
 Telegram lets an owner turn off saving on three levels: the channel, its linked discussion group, and a single message. Protected content is never written to the archive:
 
 - A protected post (because of the channel or the post itself) is kept only as an anchor for its comments: id, date and comment count, without text or files. On the site it shows as *Post #N (protected)* with its comments, and only if it has comments.
+- Reading protected content in the app is separate from archiving: see *Reading and the cache*.
 - Comments are saved when the discussion group allows saving; protected comments are skipped. The job log shows the counts.
 
 Archives made before this change are not touched; delete `data/<channel>/` and the channel's rows yourself if they hold protected content.
@@ -166,7 +167,8 @@ internal/telegram/    gotd client: login, dialogs, posts, comments, files
 internal/storage/     SQLite: migrations (embedded), repository, channel settings
 internal/syncer/      posts and comments: incremental sync, depth, filters, content protection
 internal/downloader/  worker pool, .part files, resume, progress
-internal/reader/      in-app client: read-through refresh, chunked media cache with HTTP ranges
+internal/reader/      in-app client: read-through refresh, chunked media cache with HTTP ranges, in-memory stream for protected files
+internal/seal/        AES-GCM key and sealing for the protected-content cache
 internal/export/      HTML site, entities → HTML, comment tree
 internal/web/         local UI and job runner
 ```
