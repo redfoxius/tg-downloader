@@ -1,0 +1,12 @@
+{{define "top"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.}} — tgarchive</title><link rel="stylesheet" href="/ui.css"></head><body>{{end}}
+{{define "media"}}{{range .}}{{if eq .Kind "video"}}<video class="m" controls preload="metadata" src="{{.Src}}"></video>
+{{else if eq .Kind "photo"}}<a href="{{.Src}}" target="_blank"><img class="m" loading="lazy" src="{{.Src}}" alt=""></a>
+{{else}}<p class="file"><a href="{{.Src}}">📎 {{.Name}}</a> <span class="muted small">{{.Size}}</span></p>
+{{end}}{{end}}{{end}}
+{{define "comment"}}<li><div class="comment" id="c{{.ID}}">
+<div class="meta"><b>{{.Author}}</b>{{with .Username}} <span class="muted">@{{.}}</span>{{end}} <span class="muted">· {{.Date}}</span></div>
+<div class="body">{{.Text}}</div>{{template "media" .Media}}</div>
+{{if .Children}}<ul class="thread">{{range .Children}}{{template "comment" .}}{{end}}</ul>{{end}}</li>{{end}}
+{{define "protected"}}<p class="muted">The post itself is protected by its channel, so it is not shown here yet.</p>{{end}}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/redfoxius/tg-downloader/internal/config"
+	"github.com/redfoxius/tg-downloader/internal/reader"
 	"github.com/redfoxius/tg-downloader/internal/storage"
 	"github.com/redfoxius/tg-downloader/internal/telegram"
 )
@@ -36,6 +37,8 @@ type Server struct {
 	cfgPath string
 	store   *storage.Store
 	jobs    *jobs
+	media   *reader.Media
+	handler http.Handler
 
 	mu       sync.Mutex
 	channels []telegram.Channel // cached until refreshed
@@ -49,7 +52,12 @@ type view struct {
 
 // New builds the handler; ctx bounds background jobs (cancelled on shutdown).
 func New(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfgPath string, store *storage.Store) http.Handler {
+	return newServer(ctx, tg, cfg, cfgPath, store).handler
+}
+
+func newServer(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfgPath string, store *storage.Store) *Server {
 	s := &Server{tg: tg, cfg: cfg, cfgPath: cfgPath, store: store, jobs: &jobs{base: ctx}}
+	s.media = &reader.Media{Src: s.mediaOpener(), Store: store}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /api/status", s.status)
@@ -62,12 +70,16 @@ func New(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfgPath s
 	mux.HandleFunc("POST /submit", s.submit)
 	mux.HandleFunc("POST /channels/refresh", s.refresh)
 	mux.HandleFunc("POST /logout", s.logout)
-	mux.HandleFunc("GET /channel/{id}", s.channelPage)
+	mux.HandleFunc("GET /channel/{id}", s.feed)
+	mux.HandleFunc("GET /channel/{id}/post/{post}", s.postPage)
+	mux.HandleFunc("GET /channel/{id}/media/{mid}", s.serveMedia)
+	mux.HandleFunc("GET /channel/{id}/settings", s.channelPage)
 	mux.HandleFunc("POST /channel/{id}/archive", s.startArchive)
 	mux.HandleFunc("GET /archive/{id}/{path...}", s.serveArchive)
 	mux.HandleFunc("POST /job/cancel", s.cancelJob)
 	mux.HandleFunc("GET /api/job", s.jobStatus)
-	return localOnly(mux, cfg.AllowedHosts)
+	s.handler = localOnly(mux, cfg.AllowedHosts)
+	return s
 }
 
 // localOnly rejects requests whose Host is neither loopback nor in allowed, or whose Origin

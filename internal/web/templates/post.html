@@ -1,0 +1,11 @@
+{{template "top" .Channel.Title}}
+<header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
+<a class="btn ghost sm" href="/channel/{{.Channel.ID}}" style="text-decoration:none">← {{.Channel.Title}}</a></div></header>
+<main class="wrap">
+{{with .Notice}}<div class="notice">{{.}}</div>{{end}}
+<article class="card post"><div class="meta muted small">{{.Post.Date}}</div>
+{{if .Post.Protected}}{{template "protected"}}{{else}}{{template "media" .Post.Media}}<div class="text">{{.Post.Text}}</div>{{end}}
+</article>
+<section style="margin-top:1.5rem"><h2>Comments ({{.Count}})</h2>
+{{if .Comments}}<ul class="thread root">{{range .Comments}}{{template "comment" .}}{{end}}</ul>{{else}}<p class="muted">No comments cached.</p>{{end}}</section>
+</main></body></html>
