@@ -18,6 +18,9 @@ type Config struct {
 	DataDir     string  `yaml:"data_dir"`
 	Addr        string  `yaml:"addr"`
 	RateLimit   float64 `yaml:"rate_limit"` // Telegram API requests per second
+	// AllowedHosts are extra Host names the UI answers to besides loopback, for a trusted
+	// reverse proxy on this machine (e.g. tailscale serve). Names only, no port.
+	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
 }
 
 // DefaultPath is ~/.config/tgarchive/config.yaml.

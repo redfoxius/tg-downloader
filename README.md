@@ -71,7 +71,22 @@ session_path: ""          # defaults to session.json next to the config
 data_dir: data            # archive and media (relative to the working directory)
 addr: 127.0.0.1:8181
 rate_limit: 5             # Telegram API requests per second
+allowed_hosts: []         # extra host names to answer to, see "Remote access"
 ```
+
+## Remote access over Tailscale
+
+Keep `addr` on loopback and let `tailscale serve` proxy to it (HTTPS, tailnet only). Add the machine's name to the config and restart:
+
+```yaml
+allowed_hosts: [my-box.my-tailnet.ts.net]   # names only, no port
+```
+
+```sh
+tailscale serve --bg --https=8181 http://127.0.0.1:8181
+```
+
+The UI has no password of its own: anyone who can reach that port in your tailnet controls the logged-in Telegram session. Never use `tailscale funnel` for it.
 
 ## Reading and the cache
 
@@ -81,7 +96,7 @@ rate_limit: 5             # Telegram API requests per second
 
 ## Channel settings
 
-Set on the channel page, saved automatically when you press **Archive**.
+Set on the channel's **Archive settings** page, saved automatically when you press **Archive**.
 
 | Setting | Effect |
 |---------|--------|
@@ -125,7 +140,7 @@ Archives made before this change are not touched; delete `data/<channel>/` and t
 
 ## Security
 
-- The web UI listens on **loopback only** and rejects requests with a different `Host`/`Origin` (protection against DNS rebinding and CSRF). Do not expose it to the network.
+- The web UI listens on **loopback only** and rejects requests with a different `Host`/`Origin` (protection against DNS rebinding and CSRF), apart from names listed in `allowed_hosts`. Do not expose it to the network directly; see [Remote access](#remote-access-over-tailscale).
 - `session.json` gives full access to the account and `config.yaml` contains `api_hash`. Both are created with `0600` permissions; do not commit them (`.gitignore` covers them along with `data/`).
 - Post and comment text is HTML-escaped; links are limited to `http(s)`, `mailto` and `tg`.
 

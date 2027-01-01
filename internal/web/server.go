@@ -1,4 +1,5 @@
-// Package web serves the local UI. It must only ever listen on loopback.
+// Package web serves the local UI. It must only ever listen on loopback; remote access
+// goes through a trusted local proxy whose host name is listed in allowed_hosts.
 package web
 
 import (
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,14 +78,15 @@ func newServer(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfg
 	mux.HandleFunc("GET /archive/{id}/{path...}", s.serveArchive)
 	mux.HandleFunc("POST /job/cancel", s.cancelJob)
 	mux.HandleFunc("GET /api/job", s.jobStatus)
-	s.handler = localOnly(mux)
+	s.handler = localOnly(mux, cfg.AllowedHosts)
 	return s
 }
 
-// localOnly rejects requests whose Host or Origin is not loopback (DNS rebinding / CSRF guard).
-func localOnly(next http.Handler) http.Handler {
+// localOnly rejects requests whose Host is neither loopback nor in allowed, or whose Origin
+// differs from the Host (DNS rebinding / CSRF guard).
+func localOnly(next http.Handler, allowed []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isLoopback(r.Host) {
+		if !isLoopback(r.Host) && !isAllowed(r.Host, allowed) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -98,12 +101,21 @@ func localOnly(next http.Handler) http.Handler {
 	})
 }
 
-func isLoopback(hostport string) bool {
+func hostname(hostport string) string {
 	h, _, err := net.SplitHostPort(hostport)
 	if err != nil {
 		h = hostport
 	}
-	h = strings.Trim(h, "[]")
+	return strings.Trim(h, "[]")
+}
+
+func isAllowed(hostport string, allowed []string) bool {
+	h := hostname(hostport)
+	return h != "" && slices.ContainsFunc(allowed, func(a string) bool { return strings.EqualFold(a, h) })
+}
+
+func isLoopback(hostport string) bool {
+	h := hostname(hostport)
 	return h == "localhost" || h == "127.0.0.1" || h == "::1"
 }
 
