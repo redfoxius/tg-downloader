@@ -7,7 +7,7 @@ import (
 )
 
 func TestLocalOnly(t *testing.T) {
-	h := localOnly(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := localOnly(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), []string{"box.tail.ts.net"})
 	cases := []struct {
 		host, origin string
 		want         int
@@ -18,6 +18,9 @@ func TestLocalOnly(t *testing.T) {
 		{"evil.com", "", 403},                      // DNS rebinding
 		{"127.0.0.1:8181", "http://evil.com", 403}, // cross-site POST
 		{"127.0.0.1.evil.com:8181", "", 403},       // lookalike host
+		{"box.tail.ts.net:8181", "https://box.tail.ts.net:8181", 200},
+		{"box.tail.ts.net:8181", "https://evil.com", 403},
+		{"box.tail.ts.net.evil.com", "", 403},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest("POST", "/", nil)
