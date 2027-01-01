@@ -163,34 +163,53 @@ type Post struct {
 	Text, Entities                           string
 	RepliesCount                             int
 	Protected                                bool
+	Sealed                                   []byte // encrypted content of a protected post (client cache)
 }
 
 func (s *Store) UpsertPost(ctx context.Context, p Post) error {
-	if p.Protected { // never store protected content, whatever the caller passed
+	var sealed any   // NULL keeps a sealed copy stored earlier (the Archive job never has one)
+	if p.Protected { // never store protected content in plain form, whatever the caller passed
 		p.Text, p.Entities = "", ""
+		if len(p.Sealed) > 0 {
+			sealed = p.Sealed
+		}
 	}
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO posts (channel_id, id, date, text, entities, grouped_id, replies_count, edit_date, protected)
-VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), ?, NULLIF(?, 0), ?)
+INSERT INTO posts (channel_id, id, date, text, entities, grouped_id, replies_count, edit_date, protected, sealed)
+VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), ?, NULLIF(?, 0), ?, ?)
 ON CONFLICT (channel_id, id) DO UPDATE SET date = excluded.date, text = excluded.text,
   entities = excluded.entities, grouped_id = excluded.grouped_id,
-  replies_count = excluded.replies_count, edit_date = excluded.edit_date, protected = excluded.protected`,
-		p.ChannelID, p.ID, p.Date, p.Text, jsonOrEmpty(p.Entities), p.GroupedID, p.RepliesCount, p.EditDate, p.Protected)
+  replies_count = excluded.replies_count, edit_date = excluded.edit_date, protected = excluded.protected,
+  sealed = CASE WHEN excluded.protected = 0 THEN NULL ELSE COALESCE(excluded.sealed, posts.sealed) END`,
+		p.ChannelID, p.ID, p.Date, p.Text, jsonOrEmpty(p.Entities), p.GroupedID, p.RepliesCount, p.EditDate, p.Protected, sealed)
 	return err
 }
 
+// A Protected comment (protected discussion group or message) is stored only by the client, with
+// its content in Sealed and no plain text; the Archive job and the offline site leave it out.
 type Comment struct {
 	ChannelID, ID, PostID, AuthorID, Date, ReplyToID int64
 	Text, Entities                                   string
+	Protected                                        bool
+	Sealed                                           []byte
 }
 
 func (s *Store) UpsertComment(ctx context.Context, c Comment) error {
+	var sealed any
+	if c.Protected {
+		c.Text, c.Entities = "", ""
+		if len(c.Sealed) > 0 {
+			sealed = c.Sealed
+		}
+	}
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO comments (channel_id, id, post_id, author_id, date, text, entities, reply_to_id)
-VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?, NULLIF(?, 0))
+INSERT INTO comments (channel_id, id, post_id, author_id, date, text, entities, reply_to_id, protected, sealed)
+VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?, NULLIF(?, 0), ?, ?)
 ON CONFLICT (channel_id, id) DO UPDATE SET post_id = excluded.post_id, author_id = excluded.author_id,
-  date = excluded.date, text = excluded.text, entities = excluded.entities, reply_to_id = excluded.reply_to_id`,
-		c.ChannelID, c.ID, c.PostID, c.AuthorID, c.Date, c.Text, jsonOrEmpty(c.Entities), c.ReplyToID)
+  date = excluded.date, text = excluded.text, entities = excluded.entities, reply_to_id = excluded.reply_to_id,
+  protected = excluded.protected,
+  sealed = CASE WHEN excluded.protected = 0 THEN NULL ELSE COALESCE(excluded.sealed, comments.sealed) END`,
+		c.ChannelID, c.ID, c.PostID, c.AuthorID, c.Date, c.Text, jsonOrEmpty(c.Entities), c.ReplyToID, c.Protected, sealed)
 	return err
 }
 
@@ -234,6 +253,7 @@ FROM media m LEFT JOIN comments c
 WHERE m.channel_id = ? AND m.status IN ('pending', 'failed')
   AND NOT EXISTS (SELECT 1 FROM posts p WHERE m.owner_kind = 'post' AND p.channel_id = m.channel_id
                   AND p.id = m.owner_id AND p.protected = 1)
+  AND COALESCE(c.protected, 0) = 0
 ORDER BY m.id`, channelID)
 	if err != nil {
 		return nil, err
@@ -379,7 +399,7 @@ func (s *Store) ListComments(ctx context.Context, channelID int64) ([]CommentRow
 SELECT c.id, c.post_id, COALESCE(c.author_id, 0), c.date, c.text, c.entities, COALESCE(c.reply_to_id, 0),
   COALESCE(u.name, ''), COALESCE(u.username, '')
 FROM comments c LEFT JOIN users u ON u.id = c.author_id
-WHERE c.channel_id = ? ORDER BY c.date, c.id`, channelID)
+WHERE c.channel_id = ? AND c.protected = 0 ORDER BY c.date, c.id`, channelID)
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ func (s *Store) FeedPosts(ctx context.Context, channelID, beforeID int64, limit 
 		beforeID = 1 << 62
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, date, text, entities, COALESCE(grouped_id, 0), replies_count, COALESCE(edit_date, 0), protected
+SELECT id, date, text, entities, COALESCE(grouped_id, 0), replies_count, COALESCE(edit_date, 0), protected, sealed
 FROM posts WHERE channel_id = ? AND id < ? ORDER BY id DESC LIMIT ?`, channelID, beforeID, limit)
 	if err != nil {
 		return nil, err
@@ -25,7 +25,7 @@ FROM posts WHERE channel_id = ? AND id < ? ORDER BY id DESC LIMIT ?`, channelID,
 	var out []Post
 	for rows.Next() {
 		p := Post{ChannelID: channelID}
-		if err := rows.Scan(&p.ID, &p.Date, &p.Text, &p.Entities, &p.GroupedID, &p.RepliesCount, &p.EditDate, &p.Protected); err != nil {
+		if err := rows.Scan(&p.ID, &p.Date, &p.Text, &p.Entities, &p.GroupedID, &p.RepliesCount, &p.EditDate, &p.Protected, &p.Sealed); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -40,9 +40,9 @@ var ErrNotFound = errors.New("not found")
 func (s *Store) PostByID(ctx context.Context, channelID, id int64) (Post, error) {
 	p := Post{ChannelID: channelID, ID: id}
 	err := s.db.QueryRowContext(ctx, `
-SELECT date, text, entities, COALESCE(grouped_id, 0), replies_count, COALESCE(edit_date, 0), protected
+SELECT date, text, entities, COALESCE(grouped_id, 0), replies_count, COALESCE(edit_date, 0), protected, sealed
 FROM posts WHERE channel_id = ? AND id = ?`, channelID, id).
-		Scan(&p.Date, &p.Text, &p.Entities, &p.GroupedID, &p.RepliesCount, &p.EditDate, &p.Protected)
+		Scan(&p.Date, &p.Text, &p.Entities, &p.GroupedID, &p.RepliesCount, &p.EditDate, &p.Protected, &p.Sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -53,7 +53,7 @@ FROM posts WHERE channel_id = ? AND id = ?`, channelID, id).
 func (s *Store) PostComments(ctx context.Context, channelID, postID int64) ([]CommentRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT c.id, c.post_id, COALESCE(c.author_id, 0), c.date, c.text, c.entities, COALESCE(c.reply_to_id, 0),
-  COALESCE(u.name, ''), COALESCE(u.username, '')
+  COALESCE(u.name, ''), COALESCE(u.username, ''), c.protected, c.sealed
 FROM comments c LEFT JOIN users u ON u.id = c.author_id
 WHERE c.channel_id = ? AND c.post_id = ? ORDER BY c.date, c.id`, channelID, postID)
 	if err != nil {
@@ -64,12 +64,34 @@ WHERE c.channel_id = ? AND c.post_id = ? ORDER BY c.date, c.id`, channelID, post
 	for rows.Next() {
 		r := CommentRow{Comment: Comment{ChannelID: channelID}}
 		if err := rows.Scan(&r.ID, &r.PostID, &r.AuthorID, &r.Date, &r.Text, &r.Entities, &r.ReplyToID,
-			&r.AuthorName, &r.AuthorUsername); err != nil {
+			&r.AuthorName, &r.AuthorUsername, &r.Protected, &r.Sealed); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// CommentByID returns one stored comment (without author details).
+func (s *Store) CommentByID(ctx context.Context, channelID, id int64) (Comment, error) {
+	c := Comment{ChannelID: channelID, ID: id}
+	err := s.db.QueryRowContext(ctx, `
+SELECT post_id, COALESCE(author_id, 0), date, text, entities, COALESCE(reply_to_id, 0), protected, sealed
+FROM comments WHERE channel_id = ? AND id = ?`, channelID, id).
+		Scan(&c.PostID, &c.AuthorID, &c.Date, &c.Text, &c.Entities, &c.ReplyToID, &c.Protected, &c.Sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	return c, err
+}
+
+// ClearSealed drops every encrypted copy, e.g. after logout when the key is replaced.
+func (s *Store) ClearSealed(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE posts SET sealed = NULL WHERE sealed IS NOT NULL`); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM comments WHERE protected = 1`)
+	return err
 }
 
 // OwnerMedia returns every known file (any status) of the given posts or comments, in id order.

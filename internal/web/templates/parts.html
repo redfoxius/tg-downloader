@@ -1,12 +1,17 @@
 {{define "top"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.}} — tgarchive</title><link rel="stylesheet" href="/ui.css"></head><body>{{end}}
-{{define "media"}}{{range .}}{{if eq .Kind "video"}}<video class="m" controls preload="metadata" src="{{.Src}}"></video>
+{{define "media"}}{{range .}}{{if .Live}}{{template "live" .}}{{else if eq .Kind "video"}}<video class="m" controls preload="metadata" src="{{.Src}}"></video>
 {{else if eq .Kind "photo"}}<a href="{{.Src}}" target="_blank"><img class="m" loading="lazy" src="{{.Src}}" alt=""></a>
 {{else}}<p class="file"><a href="{{.Src}}">📎 {{.Name}}</a> <span class="muted small">{{.Size}}</span></p>
 {{end}}{{end}}{{end}}
+{{define "live"}}{{if eq .Kind "video"}}<video class="m" controls controlslist="nodownload" disablepictureinpicture preload="metadata" oncontextmenu="return false" src="{{.Src}}"></video>
+{{else if eq .Kind "photo"}}<img class="m" loading="lazy" src="{{.Src}}" alt="" oncontextmenu="return false" draggable="false">
+{{else}}<p class="file"><a href="{{.Src}}" target="_blank" rel="noopener">📎 {{.Name}}</a> <span class="muted small">{{.Size}} · view only</span></p>
+{{end}}{{end}}
 {{define "comment"}}<li><div class="comment" id="c{{.ID}}">
 <div class="meta"><b>{{.Author}}</b>{{with .Username}} <span class="muted">@{{.}}</span>{{end}} <span class="muted">· {{.Date}}</span></div>
-<div class="body">{{.Text}}</div>{{template "media" .Media}}</div>
+{{if .Hidden}}<div class="body muted">Protected comment: open this post while online to load it.</div>{{else}}<div class="body">{{.Text}}</div>{{template "media" .Media}}{{end}}</div>
 {{if .Children}}<ul class="thread">{{range .Children}}{{template "comment" .}}{{end}}</ul>{{end}}</li>{{end}}
-{{define "protected"}}<p class="muted">The post itself is protected by its channel, so it is not shown here yet.</p>{{end}}
+{{define "protected"}}<p class="muted">This post is protected. Open the channel while online to load it.</p>{{end}}
+{{define "lock"}}<span class="pill warn small" title="Protected: shown here, never archived; videos and photos play online only">protected</span>{{end}}

@@ -3,6 +3,7 @@ package reader
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,45 @@ func TestRefreshStoresOpenAndAnchorsProtected(t *testing.T) {
 	}
 	if _, err := rd.RefreshThread(ctx, ch, 2); err != nil || src.gotMin != 100 {
 		t.Errorf("second refresh must start after the stored comment: min %d, %v", src.gotMin, err)
+	}
+}
+
+type plainBox struct{}
+
+func (plainBox) Seal(b []byte) []byte { return append([]byte("sealed:"), b...) }
+
+func TestRefreshSealsProtectedContent(t *testing.T) {
+	ctx := context.Background()
+	st, err := storage.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src := &fakeSrc{
+		posts: []telegram.Post{{ID: 2, Date: time.Unix(20, 0), Text: "secret", Protected: true,
+			Media: []telegram.Media{{TGID: 22, Kind: "video", FileName: "s.mp4"}}}},
+		comments: []telegram.Comment{{ID: 101, Date: time.Unix(30, 0), Text: "hidden", Protected: true,
+			Media: []telegram.Media{{TGID: 33, Kind: "photo"}}}},
+	}
+	rd := &Reader{Src: src, Store: st, Box: plainBox{}}
+	ch := telegram.Channel{ID: 1}
+	if _, err := rd.RefreshFeed(ctx, ch, 0, 20); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := st.PostByID(ctx, 1, 2)
+	if p.Text != "" || !strings.HasPrefix(string(p.Sealed), "sealed:") || !strings.Contains(string(p.Sealed), "s.mp4") {
+		t.Errorf("post = %+v", p)
+	}
+	if res, err := rd.RefreshThread(ctx, ch, 2); err != nil || res.Skipped != 0 {
+		t.Fatalf("thread: %+v %v", res, err)
+	}
+	c, _ := st.CommentByID(ctx, 1, 101)
+	if !c.Protected || c.Text != "" || !strings.Contains(string(c.Sealed), "hidden") {
+		t.Errorf("comment = %+v", c)
+	}
+	for _, kind := range []string{"post", "comment"} {
+		if m, _ := st.OwnerMedia(ctx, 1, kind, []int64{2, 101}); len(m) != 0 {
+			t.Errorf("file rows for protected %s: %+v", kind, m)
+		}
 	}
 }

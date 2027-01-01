@@ -19,6 +19,7 @@ import (
 
 	"github.com/redfoxius/tg-downloader/internal/config"
 	"github.com/redfoxius/tg-downloader/internal/reader"
+	"github.com/redfoxius/tg-downloader/internal/seal"
 	"github.com/redfoxius/tg-downloader/internal/storage"
 	"github.com/redfoxius/tg-downloader/internal/telegram"
 )
@@ -38,10 +39,12 @@ type Server struct {
 	store   *storage.Store
 	jobs    *jobs
 	media   *reader.Media
+	stream  *reader.Stream // files of protected messages: memory only
 	handler http.Handler
 
 	mu       sync.Mutex
 	channels []telegram.Channel // cached until refreshed
+	box      *seal.Box          // key of the protected-content cache, loaded on first use
 }
 
 type view struct {
@@ -58,6 +61,7 @@ func New(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfgPath s
 func newServer(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfgPath string, store *storage.Store) *Server {
 	s := &Server{tg: tg, cfg: cfg, cfgPath: cfgPath, store: store, jobs: &jobs{base: ctx}}
 	s.media = &reader.Media{Src: s.mediaOpener(), Store: store}
+	s.stream = &reader.Stream{Src: s.mediaOpener()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /api/status", s.status)
@@ -73,6 +77,7 @@ func newServer(ctx context.Context, tg *telegram.Client, cfg *config.Config, cfg
 	mux.HandleFunc("GET /channel/{id}", s.feed)
 	mux.HandleFunc("GET /channel/{id}/post/{post}", s.postPage)
 	mux.HandleFunc("GET /channel/{id}/media/{mid}", s.serveMedia)
+	mux.HandleFunc("GET /channel/{id}/live/{kind}/{owner}/{tgid}", s.serveLive)
 	mux.HandleFunc("GET /channel/{id}/settings", s.channelPage)
 	mux.HandleFunc("POST /channel/{id}/archive", s.startArchive)
 	mux.HandleFunc("GET /archive/{id}/{path...}", s.serveArchive)
@@ -171,6 +176,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.channels = nil // the next account has a different channel list
 	s.mu.Unlock()
+	s.forgetProtected(context.WithoutCancel(r.Context()))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

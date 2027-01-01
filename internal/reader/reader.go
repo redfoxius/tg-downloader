@@ -4,6 +4,7 @@ package reader
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/redfoxius/tg-downloader/internal/storage"
@@ -16,9 +17,31 @@ type Source interface {
 	FetchComments(ctx context.Context, ch telegram.Channel, postID, minID int, fn func(telegram.Comment) error) error
 }
 
+// Sealer encrypts content of protected messages; satisfied by *seal.Box.
+type Sealer interface {
+	Seal(plain []byte) []byte
+}
+
 type Reader struct {
 	Src   Source
 	Store *storage.Store
+	Box   Sealer // nil: protected messages are kept as anchors only, with nothing to show offline
+}
+
+// Sealed is what is kept (encrypted) for a protected post or comment: enough to show it in the
+// client. Files are listed, never downloaded: they are streamed from Telegram when viewed.
+type Sealed struct {
+	Text     string           `json:"text"`
+	Entities string           `json:"entities"`
+	Media    []telegram.Media `json:"media"`
+}
+
+func (r *Reader) seal(text, entities string, media []telegram.Media) []byte {
+	if r.Box == nil {
+		return nil
+	}
+	b, _ := json.Marshal(Sealed{Text: text, Entities: entities, Media: media}) // plain structs: cannot fail
+	return r.Box.Seal(b)
 }
 
 // Refresh reports what a refresh did; Skipped counts protected comments that were not stored.
@@ -29,7 +52,7 @@ type Refresh struct {
 
 // RefreshFeed fetches one page of the channel from Telegram and stores it. Every file of a stored
 // post is registered (pending), so it can be opened in the client. A protected post (by the
-// channel or by itself) is stored only as an anchor for its comments: no text, no files.
+// channel or by itself) gets no plain text and no file rows: its content is kept only sealed.
 func (r *Reader) RefreshFeed(ctx context.Context, ch telegram.Channel, offsetID, limit int) (Refresh, error) {
 	var res Refresh
 	if err := r.Store.UpsertChannel(ctx, storage.Channel{
@@ -46,7 +69,7 @@ func (r *Reader) RefreshFeed(ctx context.Context, ch telegram.Channel, offsetID,
 		if ch.NoForwards || p.Protected {
 			if err := r.Store.UpsertPost(ctx, storage.Post{
 				ChannelID: ch.ID, ID: int64(p.ID), Date: p.Date.Unix(), GroupedID: p.GroupedID,
-				RepliesCount: p.RepliesCount, Protected: true,
+				RepliesCount: p.RepliesCount, Protected: true, Sealed: r.seal(p.Text, p.EntitiesJSON, p.Media),
 			}); err != nil {
 				return res, err
 			}
@@ -66,7 +89,8 @@ func (r *Reader) RefreshFeed(ctx context.Context, ch telegram.Channel, offsetID,
 }
 
 // RefreshThread fetches comments of the post newer than the stored ones. Protected comments
-// (protected discussion group or message) are skipped.
+// (protected discussion group or message) are kept only sealed, without file rows; without a
+// Box they are skipped.
 func (r *Reader) RefreshThread(ctx context.Context, ch telegram.Channel, postID int64) (Refresh, error) {
 	var res Refresh
 	minID, err := r.Store.MaxCommentID(ctx, ch.ID, postID)
@@ -75,7 +99,7 @@ func (r *Reader) RefreshThread(ctx context.Context, ch telegram.Channel, postID 
 	}
 	n := 0
 	err = r.Src.FetchComments(ctx, ch, int(postID), int(minID), func(c telegram.Comment) error {
-		if c.Protected {
+		if c.Protected && r.Box == nil {
 			res.Skipped++
 			return nil
 		}
@@ -87,10 +111,15 @@ func (r *Reader) RefreshThread(ctx context.Context, ch telegram.Channel, postID 
 				return err
 			}
 		}
-		if err := r.Store.UpsertComment(ctx, storage.Comment{
+		row := storage.Comment{
 			ChannelID: ch.ID, ID: int64(c.ID), PostID: postID, AuthorID: authorID, Date: c.Date.Unix(),
 			Text: c.Text, Entities: c.EntitiesJSON, ReplyToID: int64(c.ReplyToID),
-		}); err != nil {
+		}
+		if c.Protected {
+			row.Protected, row.Sealed = true, r.seal(c.Text, c.EntitiesJSON, c.Media)
+			return r.Store.UpsertComment(ctx, row)
+		}
+		if err := r.Store.UpsertComment(ctx, row); err != nil {
 			return err
 		}
 		return r.addMedia(ctx, "comment", ch.ID, int64(c.ID), c.Media)

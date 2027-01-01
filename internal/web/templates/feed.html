@@ -4,10 +4,10 @@
 <main class="wrap">
 <div class="head"><div><h1>{{.Channel.Title}}</h1>{{with .Channel.Username}}<p class="muted">@{{.}}</p>{{end}}</div></div>
 {{with .Notice}}<div class="notice">{{.}}</div>{{end}}
-{{if .Channel.NoForwards}}<div class="notice warn"><b>Content protection is on.</b> Posts are not shown or saved yet; open comments are.</div>{{end}}
+{{if .Channel.NoForwards}}<div class="notice warn"><b>Content protection is on.</b> Posts are shown here but never archived. Their text is kept encrypted for offline reading; videos and photos play online only.</div>{{end}}
 <div class="feed">{{range .Posts}}{{$c := $.Channel.ID}}
-<article class="card post"><div class="meta muted small">{{.Date}}</div>
-{{if .Protected}}{{template "protected"}}{{else}}{{template "media" .Media}}<div class="text">{{.Text}}</div>{{end}}
+<article class="card post"><div class="meta muted small">{{.Date}}{{if .Protected}} {{template "lock"}}{{end}}</div>
+{{if .Hidden}}{{template "protected"}}{{else}}{{template "media" .Media}}<div class="text">{{.Text}}</div>{{end}}
 {{if or .Replies $.Channel.HasDiscussion}}<p class="small"><a href="/channel/{{$c}}/post/{{.ID}}">{{if .Replies}}{{.Replies}} comments{{else}}Open{{end}}</a></p>{{end}}
 </article>{{else}}<p class="muted">Nothing cached yet.</p>{{end}}</div>
 {{if .Older}}<p style="margin-top:1rem"><a class="btn" style="text-decoration:none" href="/channel/{{.Channel.ID}}?before={{.Older}}">Older posts</a></p>{{end}}
