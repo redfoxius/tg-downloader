@@ -79,17 +79,63 @@ func post(id int, media ...telegram.Media) telegram.Post {
 	return telegram.Post{ID: id, Date: time.Unix(int64(1000+id), 0), Text: "t", Media: media}
 }
 
-func TestNoForwardsNeedsConfirmation(t *testing.T) {
-	s, src, _ := setup(t)
+func TestProtectedChannelKeepsOnlyComments(t *testing.T) {
+	ctx := context.Background()
+	s, src, st := setup(t)
 	ch := telegram.Channel{ID: 1, NoForwards: true}
-	if err := s.SyncPosts(context.Background(), ch, Options{}, nop); !errors.Is(err, ErrNoForwards) {
-		t.Fatalf("got %v", err)
-	}
-	if src.gotMin != 0 || !src.gotCutoff.IsZero() {
-		t.Error("source must not be called without confirmation")
-	}
-	if err := s.SyncPosts(context.Background(), ch, Options{IOwnAccess: true}, nop); err != nil {
+	src.posts = []telegram.Post{post(1, telegram.Media{TGID: 10, Kind: "video", FileName: "a.mp4", Size: 5})}
+	src.posts[0].RepliesCount = 1
+	src.counts = map[int]int{1: 1}
+	src.threads = map[int][]telegram.Comment{1: {{ID: 101, Date: time.Unix(4, 0), Text: "open question"}}}
+	if err := s.Run(ctx, ch, nop); err != nil {
 		t.Fatal(err)
+	}
+	posts, _ := st.ListPosts(ctx, 1)
+	if len(posts) != 1 || !posts[0].Protected || posts[0].Text != "" {
+		t.Errorf("posts = %+v, want one anchor without text", posts)
+	}
+	if m, _ := st.PendingMedia(ctx, 1); len(m) != 0 {
+		t.Errorf("files of a protected post queued: %+v", m)
+	}
+	if c, _ := st.ListComments(ctx, 1); len(c) != 1 || c[0].Text != "open question" {
+		t.Errorf("comments = %+v", c)
+	}
+}
+
+func TestProtectedPostsAndCommentsSkipped(t *testing.T) {
+	ctx := context.Background()
+	s, src, st := setup(t)
+	ch := telegram.Channel{ID: 1}
+	locked := post(3, telegram.Media{TGID: 30, Kind: "video", FileName: "a.mp4", Size: 5})
+	locked.Protected = true
+	src.posts = []telegram.Post{locked, post(2), post(1)}
+	src.counts = map[int]int{2: 2}
+	src.threads = map[int][]telegram.Comment{2: {
+		{ID: 202, Date: time.Unix(5, 0), Text: "secret", Protected: true,
+			Media: []telegram.Media{{TGID: 9, Kind: "photo", FileName: "9.jpg"}}},
+		{ID: 201, Date: time.Unix(4, 0), Text: "open"},
+	}}
+	if err := s.Run(ctx, ch, nop); err != nil {
+		t.Fatal(err)
+	}
+	posts, _ := st.ListPosts(ctx, 1)
+	if len(posts) != 3 {
+		t.Fatalf("posts = %+v", posts)
+	}
+	for _, p := range posts {
+		if p.ID == 3 && (!p.Protected || p.Text != "") {
+			t.Errorf("protected post stored with content: %+v", p)
+		}
+	}
+	if got, _ := st.SyncState(ctx, 1); got.MaxPostID != 3 {
+		t.Errorf("max post id = %d", got.MaxPostID)
+	}
+	comments, _ := st.ListComments(ctx, 1)
+	if len(comments) != 1 || comments[0].ID != 201 {
+		t.Errorf("comments = %+v, want only the open one", comments)
+	}
+	if m, _ := st.PendingMedia(ctx, 1); len(m) != 0 {
+		t.Errorf("media of protected messages queued: %+v", m)
 	}
 }
 
@@ -107,7 +153,7 @@ func TestFirstThenIncrementalSync(t *testing.T) {
 	if err := st.SaveSettings(ctx, 1, set); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SyncPosts(ctx, ch, Options{}, nop); err != nil {
+	if err := s.SyncPosts(ctx, ch, nop); err != nil {
 		t.Fatal(err)
 	}
 	if src.gotMin != 0 {
@@ -118,7 +164,7 @@ func TestFirstThenIncrementalSync(t *testing.T) {
 	}
 
 	src.posts = append([]telegram.Post{post(4)}, src.posts...)
-	if err := s.SyncPosts(ctx, ch, Options{}, nop); err != nil {
+	if err := s.SyncPosts(ctx, ch, nop); err != nil {
 		t.Fatal(err)
 	}
 	if src.gotMin != 3 {
@@ -138,17 +184,17 @@ func TestWideningDepthForcesRescan(t *testing.T) {
 	narrow := storage.DefaultSettings()
 	narrow.SinceDays = 10
 	_ = st.SaveSettings(ctx, 1, narrow)
-	if err := s.SyncPosts(ctx, ch, Options{}, nop); err != nil {
+	if err := s.SyncPosts(ctx, ch, nop); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SyncPosts(ctx, ch, Options{}, nop); err != nil || src.gotMin != 2 {
+	if err := s.SyncPosts(ctx, ch, nop); err != nil || src.gotMin != 2 {
 		t.Fatalf("same depth should be incremental: min=%d err=%v", src.gotMin, err)
 	}
 
 	wide := narrow
 	wide.SinceDays = 0 // all history
 	_ = st.SaveSettings(ctx, 1, wide)
-	if err := s.SyncPosts(ctx, ch, Options{}, nop); err != nil {
+	if err := s.SyncPosts(ctx, ch, nop); err != nil {
 		t.Fatal(err)
 	}
 	if src.gotMin != 0 {
@@ -164,7 +210,7 @@ func TestInterruptedSyncKeepsState(t *testing.T) {
 	s, src, st := setup(t)
 	src.posts = []telegram.Post{post(5)}
 	src.err = errors.New("boom")
-	if err := s.SyncPosts(ctx, telegram.Channel{ID: 1}, Options{}, nop); err == nil {
+	if err := s.SyncPosts(ctx, telegram.Channel{ID: 1}, nop); err == nil {
 		t.Fatal("expected error")
 	}
 	if got, _ := st.SyncState(ctx, 1); got.MaxPostID != 0 {
@@ -183,7 +229,7 @@ func TestCommentsIncremental(t *testing.T) {
 			Media: []telegram.Media{{TGID: 9, Kind: "photo", FileName: "9.jpg"}}},
 		{ID: 101, Date: time.Unix(4, 0), Text: "first", Author: &telegram.User{ID: 8, Name: "Ann"}},
 	}}
-	if err := s.Run(ctx, ch, Options{}, nop); err != nil {
+	if err := s.Run(ctx, ch, nop); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.fetched) != 1 || src.fetched[0] != 1 {
@@ -221,7 +267,7 @@ func TestCommentsDisabled(t *testing.T) {
 	set := storage.DefaultSettings()
 	set.IncludeComments = false
 	_ = st.SaveSettings(ctx, 1, set)
-	if err := s.Run(ctx, telegram.Channel{ID: 1}, Options{}, nop); err != nil {
+	if err := s.Run(ctx, telegram.Channel{ID: 1}, nop); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.fetched) != 0 {

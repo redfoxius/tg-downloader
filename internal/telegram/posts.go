@@ -21,6 +21,7 @@ type Post struct {
 	GroupedID    int64
 	RepliesCount int
 	DiscussionID int64 // linked discussion group, when the post has a comments thread
+	Protected    bool  // the message itself has content protection (noforwards)
 	Media        []Media
 }
 
@@ -78,7 +79,7 @@ func postFrom(m *tg.Message) (Post, bool) {
 	p := Post{
 		ID: m.ID, Date: time.Unix(int64(m.Date), 0), Text: m.Message,
 		EntitiesJSON: entitiesJSON(m.Entities), GroupedID: m.GroupedID,
-		Media: mediaFrom(m.Media),
+		Media: mediaFrom(m.Media), Protected: m.Noforwards,
 	}
 	if m.EditDate > 0 {
 		p.EditDate = time.Unix(int64(m.EditDate), 0)

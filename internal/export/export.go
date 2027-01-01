@@ -46,6 +46,7 @@ type lesson struct {
 	Comments     []*node
 	CommentCount int
 	HasVideo     bool
+	Protected    bool // the post itself is protected: only its comments are shown
 }
 
 // Run writes <channelDir>/site/{index.html,style.css,posts/<id>.html} and returns the index path.
@@ -167,6 +168,7 @@ func build(ctx context.Context, st *storage.Store, channelID int64, set storage.
 				groups[p.GroupedID] = l
 			}
 		}
+		l.Protected = l.Protected || p.Protected
 		if p.Text != "" {
 			if l.Text != "" {
 				l.Text += "<br><br>"
@@ -176,18 +178,23 @@ func build(ctx context.Context, st *storage.Store, channelID int64, set storage.
 				l.Title = titleOf(p.Text)
 			}
 		}
-		l.Media = append(l.Media, mediaBy[mediaKey{"post", p.ID}]...)
+		if !p.Protected { // files of a post that became protected after it was archived stay hidden
+			l.Media = append(l.Media, mediaBy[mediaKey{"post", p.ID}]...)
+		}
 		l.Comments = append(l.Comments, commentTree(byPost[p.ID], mediaBy)...)
 		l.CommentCount += len(byPost[p.ID])
 	}
 
 	kept := out[:0]
 	for _, l := range out {
-		if l.Text == "" && len(l.Media) == 0 {
+		if l.Text == "" && len(l.Media) == 0 && !(l.Protected && len(l.Comments) > 0) {
 			continue
 		}
 		if l.Title == "" {
 			l.Title = fmt.Sprintf("Post #%d", l.ID)
+			if l.Protected {
+				l.Title += " (protected)"
+			}
 		}
 		for _, m := range l.Media {
 			l.HasVideo = l.HasVideo || m.Kind == "video"

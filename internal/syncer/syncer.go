@@ -3,15 +3,11 @@ package syncer
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/redfoxius/tg-downloader/internal/storage"
 	"github.com/redfoxius/tg-downloader/internal/telegram"
 )
-
-// ErrNoForwards is returned for content-protected channels unless access is explicitly confirmed.
-var ErrNoForwards = errors.New("channel has noforwards (content protection): pass the i-own-access confirmation to sync it")
 
 // Source is what the syncer needs from Telegram; declared here, satisfied by telegram.Source.
 type Source interface {
@@ -26,22 +22,9 @@ type Syncer struct {
 	Now   func() time.Time // defaults to time.Now
 }
 
-type Options struct {
-	IOwnAccess bool // acknowledges syncing a noforwards channel
-}
-
-// CheckAccess refuses content-protected channels unless the user confirmed legal access.
-// Every action that pulls content (sync, media download) must call it.
-func CheckAccess(ch telegram.Channel, opt Options) error {
-	if ch.NoForwards && !opt.IOwnAccess {
-		return ErrNoForwards
-	}
-	return nil
-}
-
 // Run syncs posts, then (if enabled in the channel settings) their comments.
-func (s *Syncer) Run(ctx context.Context, ch telegram.Channel, opt Options, logf func(string, ...any)) error {
-	if err := s.SyncPosts(ctx, ch, opt, logf); err != nil {
+func (s *Syncer) Run(ctx context.Context, ch telegram.Channel, logf func(string, ...any)) error {
+	if err := s.SyncPosts(ctx, ch, logf); err != nil {
 		return err
 	}
 	return s.SyncComments(ctx, ch, logf)
@@ -50,10 +33,7 @@ func (s *Syncer) Run(ctx context.Context, ch telegram.Channel, opt Options, logf
 // SyncPosts stores posts (and queues their media) newer than the last sync and within the
 // channel's depth setting. Sync state is saved only after a complete pass, so an interrupted
 // run is simply repeated (all writes are upserts).
-func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, opt Options, logf func(string, ...any)) error {
-	if err := CheckAccess(ch, opt); err != nil {
-		return err
-	}
+func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, logf func(string, ...any)) error {
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -80,11 +60,21 @@ func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, opt Options
 		return err
 	}
 
-	maxID, posts, queued := st.MaxPostID, 0, 0
+	maxID, posts, queued, protected := st.MaxPostID, 0, 0, 0
 	discussionSaved := false
 	err = s.Src.FetchPosts(ctx, ch, minID, cutoff, func(p telegram.Post) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		// Protection on the channel or on the post: keep only an anchor for the comment thread
+		// (id, date, comment count), never the text or the files.
+		if ch.NoForwards || p.Protected {
+			protected++
+			maxID = max(maxID, p.ID)
+			return s.Store.UpsertPost(ctx, storage.Post{
+				ChannelID: ch.ID, ID: int64(p.ID), Date: p.Date.Unix(), GroupedID: p.GroupedID,
+				RepliesCount: p.RepliesCount, Protected: true,
+			})
 		}
 		if err := s.Store.UpsertPost(ctx, storage.Post{
 			ChannelID: ch.ID, ID: int64(p.ID), Date: p.Date.Unix(), EditDate: unixOrZero(p.EditDate),
@@ -124,6 +114,9 @@ func (s *Syncer) SyncPosts(ctx context.Context, ch telegram.Channel, opt Options
 	if err := s.Store.SetSyncState(ctx, ch.ID, storage.SyncState{MaxPostID: maxID, CoveredFrom: coveredFrom}, now()); err != nil {
 		return err
 	}
+	if protected > 0 {
+		logf("%d protected posts: kept only as anchors for their comments", protected)
+	}
 	logf("done: %d posts, %d files queued", posts, queued)
 	return nil
 }
@@ -162,7 +155,7 @@ func (s *Syncer) SyncComments(ctx context.Context, ch telegram.Channel, logf fun
 	if err != nil {
 		return err
 	}
-	threads, total := 0, 0
+	threads, total, skipped := 0, 0, 0
 	for _, r := range refs {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -182,6 +175,10 @@ func (s *Syncer) SyncComments(ctx context.Context, ch telegram.Channel, logf fun
 		}
 		got := 0
 		err = s.Src.FetchComments(ctx, ch, int(r.ID), int(minID), func(c telegram.Comment) error {
+			if c.Protected { // protected discussion group or message: never stored in plain form
+				skipped++
+				return nil
+			}
 			got++
 			return s.saveComment(ctx, ch.ID, r.ID, c, set)
 		})
@@ -194,6 +191,9 @@ func (s *Syncer) SyncComments(ctx context.Context, ch telegram.Channel, logf fun
 		threads++
 		total += got
 		logf("post %d: +%d comments", r.ID, got)
+	}
+	if skipped > 0 {
+		logf("skipped %d protected comments", skipped)
 	}
 	logf("comments done: %d threads, %d new comments", threads, total)
 	return nil

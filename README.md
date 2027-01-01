@@ -106,9 +106,14 @@ The site references `../../media/…`, so keep the channel folder together: you 
 - A stale `file_reference` is refreshed before each file and, if needed, in the middle of a long download.
 - One job runs at a time; it can be stopped with **Cancel**.
 
-## noforwards
+## Content protection (noforwards)
 
-Channels with content protection (`noforwards`) are not archived until *"I have legal access to this content"* is ticked in the form.
+Telegram lets an owner turn off saving on three levels: the channel, its linked discussion group, and a single message. Protected content is never written to the archive:
+
+- A protected post (because of the channel or the post itself) is kept only as an anchor for its comments: id, date and comment count, without text or files. On the site it shows as *Post #N (protected)* with its comments, and only if it has comments.
+- Comments are saved when the discussion group allows saving; protected comments are skipped. The job log shows the counts.
+
+Archives made before this change are not touched; delete `data/<channel>/` and the channel's rows yourself if they hold protected content.
 
 ## Security
 
@@ -136,7 +141,7 @@ cmd/tgarchive/        entry point (serve), dependency wiring
 internal/config/      YAML + env
 internal/telegram/    gotd client: login, dialogs, posts, comments, files
 internal/storage/     SQLite: migrations (embedded), repository, channel settings
-internal/syncer/      posts and comments: incremental sync, depth, filters, noforwards
+internal/syncer/      posts and comments: incremental sync, depth, filters, content protection
 internal/downloader/  worker pool, .part files, resume, progress
 internal/export/      HTML site, entities → HTML, comment tree
 internal/web/         local UI and job runner

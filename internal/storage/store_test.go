@@ -181,3 +181,25 @@ func TestChannelDir(t *testing.T) {
 		t.Errorf("fallback: %s", got)
 	}
 }
+
+func TestProtectedPostNeverKeepsContent(t *testing.T) {
+	ctx := context.Background()
+	st := open(t)
+	if err := st.UpsertPost(ctx, Post{ChannelID: 1, ID: 1, Date: 1, Text: "lesson"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMedia(ctx, Media{OwnerKind: "post", ChannelID: 1, OwnerID: 1, TGMediaID: 9, Kind: "video"}); err != nil {
+		t.Fatal(err)
+	}
+	// The channel turns protection on: the post is re-synced as an anchor.
+	if err := st.UpsertPost(ctx, Post{ChannelID: 1, ID: 1, Date: 1, Text: "lesson", Entities: `[{"type":"bold"}]`, Protected: true}); err != nil {
+		t.Fatal(err)
+	}
+	posts, _ := st.ListPosts(ctx, 1)
+	if len(posts) != 1 || posts[0].Text != "" || posts[0].Entities != "[]" || !posts[0].Protected {
+		t.Errorf("posts = %+v", posts)
+	}
+	if m, _ := st.PendingMedia(ctx, 1); len(m) != 0 {
+		t.Errorf("file of a protected post still queued: %+v", m)
+	}
+}

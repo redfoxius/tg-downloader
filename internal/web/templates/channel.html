@@ -7,7 +7,7 @@
 <div class="head"><div><h1>{{.Channel.Title}}</h1>{{with .Channel.Username}}<p class="muted">@{{.}}</p>{{end}}</div>
 <span id="state" class="pill idle">Idle</span></div>
 {{with .Notice}}<div class="notice">{{.}}</div>{{end}}
-{{if .Channel.NoForwards}}<div class="notice warn"><b>Content protection is on (noforwards).</b> Archive only content you have legal access to.</div>{{end}}
+{{if .Channel.NoForwards}}<div class="notice warn"><b>Content protection is on.</b> Posts and their files are not saved. Comments are saved when the discussion group allows saving.</div>{{end}}
 {{if .SiteExists}}<div class="card site-link" style="margin-bottom:1rem"><div><b>Offline site is ready</b><div class="muted small">Opens from this app, or from disk at data/…/site/index.html</div></div>
 <a class="btn primary" style="text-decoration:none" href="/archive/{{.Channel.ID}}/site/index.html" target="_blank">Open site</a></div>{{end}}
 
@@ -42,7 +42,6 @@
 <section class="card"><div class="actions">
 <button id="go" class="btn primary">Archive</button>
 <button class="btn" formaction="/job/cancel" formnovalidate>Cancel</button>
-{{if .Channel.NoForwards}}<label class="check" style="margin-left:auto"><input type="checkbox" name="i_own_access"> I have legal access to this content</label>{{end}}
 </div>
 <p class="muted small" style="margin-top:.8rem">One click does it all: new posts, comments, files, then the site. Run it again any time to update. Finished files are skipped and interrupted ones continue.</p></section>
 </form>
