@@ -1,0 +1,39 @@
+# Tests, builds the linux/amd64 binary and publishes it as a GitHub release.
+# Built here and not on the server: compiling gotd/td/tg alone needs more than 2.7 GB of RAM.
+# Run: push a v* tag, or start it by hand with a new tag name.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: New release tag, e.g. v0.1.1
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build
+        run: |
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o tgarchive-linux-amd64 ./cmd/tgarchive
+          sha256sum tgarchive-linux-amd64 > tgarchive-linux-amd64.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes tgarchive-linux-amd64 tgarchive-linux-amd64.sha256
