@@ -1,5 +1,6 @@
 {{template "top" .Channel.Title}}
 <header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
+<a class="btn ghost sm" href="/channel/{{.Channel.ID}}/cache" style="text-decoration:none">Cache</a>
 <a class="btn ghost sm" href="/channel/{{.Channel.ID}}/settings" style="text-decoration:none">Archive settings</a></div></header>
 <main class="wrap">
 <div class="head"><div><h1>{{.Channel.Title}}</h1>{{with .Channel.Username}}<p class="muted">@{{.}}</p>{{end}}</div></div>

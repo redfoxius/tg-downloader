@@ -111,3 +111,6 @@ img.m{background:none}
 .comment{padding:.6rem 0}
 .comment .body{overflow-wrap:anywhere}
 .file{margin:.4rem 0}
+.usage{width:100%;border-collapse:collapse}
+.usage td{padding:.4rem 0;border-bottom:1px solid var(--line)}
+.usage td:last-child{text-align:right;white-space:nowrap}

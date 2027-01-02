@@ -1,0 +1,25 @@
+{{template "top" .Channel.Title}}
+<header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
+<a class="btn ghost sm" href="/channel/{{.Channel.ID}}" style="text-decoration:none">← {{.Channel.Title}}</a></div></header>
+<main class="wrap">
+<div class="head"><div><h1>Cache of {{.Channel.Title}}</h1><p class="muted">What the reader keeps on this computer for this channel.</p></div></div>
+{{with .Notice}}<div class="notice">{{.}}</div>{{end}}
+<section class="card"><h2>Usage</h2>
+<table class="usage">
+<tr><td>Files opened in the reader</td><td>{{call .Human .Usage.CacheBytes}} ({{.Usage.CacheFiles}} files)</td></tr>
+<tr><td>Files still loading</td><td>{{call .Human .Usage.PartialBytes}}</td></tr>
+<tr><td>Encrypted text of protected posts</td><td>{{call .Human .Sealed}}</td></tr>
+<tr><td class="muted">Archived files (Archive job, not part of the cache)</td><td class="muted">{{call .Human .Usage.ArchiveBytes}}</td></tr>
+</table>
+<p class="muted small">Videos and photos of protected posts are never saved: they play online only.</p></section>
+
+<section class="card" style="margin-top:1rem"><h2>Limit</h2>
+<form class="fields" method="post" action="/channel/{{.Channel.ID}}/cache/limit">
+<label class="field">Cache limit, MB<input type="number" name="limit_mb" min="0" value="{{.LimitMB}}"><span class="hint">0 = no limit. Over the limit, the files used longest ago are removed first; archived files never are.</span></label>
+<button class="btn primary">Save limit</button></form></section>
+
+<section class="card" style="margin-top:1rem"><h2>Clear</h2><div class="actions">
+<form class="inline" method="post" action="/channel/{{.Channel.ID}}/cache/clear-files" onsubmit="return confirm('Remove the cached files of this channel?')"><button class="btn">Clear cached files</button></form>
+<form class="inline" method="post" action="/channel/{{.Channel.ID}}/cache/clear-protected" onsubmit="return confirm('Remove the encrypted text of protected posts?')"><button class="btn">Clear protected text</button></form>
+</div><p class="muted small" style="margin-top:.8rem">Everything cleared loads again from Telegram the next time you open it online.</p></section>
+</main></body></html>

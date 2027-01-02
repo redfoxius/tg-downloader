@@ -1,0 +1,10 @@
+{{template "top" "Cache"}}
+<header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
+<a class="btn ghost sm" href="/" style="text-decoration:none">← All channels</a></div></header>
+<main class="wrap">
+<div class="head"><div><h1>Cache</h1><p class="muted">All channels: {{call .Human .Total}} on disk, {{call .Human .Memory}} of protected video in memory.</p></div></div>
+<div class="list">{{range .Rows}}
+<a class="row" href="/channel/{{.Channel.ID}}/cache"><div style="min-width:0"><div class="t">{{.Channel.Title}}</div>
+<div class="u">{{call $.Human .Usage.CacheTotal}} files · {{call $.Human .Sealed}} protected text{{if .LimitMB}} · limit {{.LimitMB}} MB{{end}}</div></div><span class="go">›</span></a>
+{{else}}<p class="muted">Nothing cached yet.</p>{{end}}</div>
+</main></body></html>

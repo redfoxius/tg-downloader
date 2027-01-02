@@ -71,6 +71,9 @@ func (c *Media) Serve(w http.ResponseWriter, r *http.Request, ch telegram.Channe
 		full := filepath.Join(channelDir, filepath.FromSlash(m.Path))
 		if f, err := os.Open(full); err == nil {
 			defer f.Close()
+			if strings.HasPrefix(m.Path, "cache/") {
+				touch(full)
+			}
 			st, _ := f.Stat()
 			http.ServeContent(w, r, m.FileName, st.ModTime(), f)
 			return
