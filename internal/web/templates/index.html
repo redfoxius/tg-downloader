@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>tgarchive</title><link rel="stylesheet" href="/ui.css"></head><body>
 <header class="bar"><div class="bar-in"><a class="brand" href="/">tgarchive</a><span class="grow"></span>
+{{if eq .State "authorized"}}<a class="btn ghost sm" href="/cache" style="text-decoration:none">Cache</a>{{end}}
 {{if eq .State "authorized"}}<div class="who"><span>Signed in as</span> <b>{{.User}}</b>
 <form class="inline" method="post" action="/logout"><button class="btn ghost sm">Log out</button></form></div>{{end}}
 </div></header>

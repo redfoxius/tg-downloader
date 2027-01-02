@@ -94,6 +94,15 @@ The UI has no password of its own: anyone who can reach that port in your tailne
 - A file is fetched from Telegram the first time it is opened, in 1 MB pieces and only the pieces that are needed, so a video starts and can be rewound or skipped ahead before it is fully downloaded. Pieces are kept in `data/<channel>/cache/`; once a file is complete it is reused by the Archive job and the offline site, and opens without Telegram.
 - Protected posts and comments are shown too, the way Telegram asks clients to: their text is kept only encrypted (AES-256-GCM, key `cache.key` next to the session) so it can be read offline in the app, and their videos, photos and files are streamed from Telegram and never written to disk (recent pieces stay in memory, up to 128 MB). They never reach the archive or the offline site. Logging out deletes the key and the encrypted copies.
 
+### Managing the cache
+
+Every channel keeps its own cache in `data/<channel>/cache/`. **Cache** on the channel page shows what it holds (opened files, files still loading, encrypted text of protected posts) and lets you:
+
+- set a **limit in MB** for that channel (0 = none); over the limit the files used longest ago are removed first, files used in the last two minutes are kept, and archived files in `media/` are never touched;
+- **clear cached files** or **clear protected text**; both load again from Telegram on the next online view.
+
+**Cache** on the main page lists all channels with their sizes.
+
 ## Channel settings
 
 Set on the channel's **Archive settings** page, saved automatically when you press **Archive**.

@@ -277,6 +277,7 @@ func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.media.Serve(w, r, ch, storage.ChannelDir(s.cfg.DataDir, ch.ID, ch.Username), m)
+	s.enforceCacheLimit(context.WithoutCancel(r.Context()), ch)
 }
 
 func render(w http.ResponseWriter, name string, v any) {
